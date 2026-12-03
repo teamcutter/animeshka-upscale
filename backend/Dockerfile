@@ -21,8 +21,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY alembic.ini config.yml ./
 COPY migrations ./migrations
 COPY src ./src
-RUN --mount=type=cache,target=/root/.cache/uv \
-    UV_HTTP_TIMEOUT=600 uv sync --no-dev
+# Build the local project with fresh build-backend packages; the mounted uv cache
+# can retain an incomplete hatchling/pluggy installation across builds.
+RUN UV_HTTP_TIMEOUT=600 uv sync --no-dev --no-cache
 
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
