@@ -2,6 +2,7 @@ from typing import Protocol
 from uuid import UUID
 
 from src.features.feed.domain import Comment, CommentView, Cursor, FeedItem, Post, TagCount
+from src.features.upscale.domain import MediaKind, Mode
 
 
 class PostRepository(Protocol):
@@ -27,9 +28,13 @@ class PostRepository(Protocol):
         limit: int,
         before: Cursor | None = None,
         tags: list[str] | None = None,
+        query: str = "",
+        mode: Mode | None = None,
+        kind: MediaKind | None = None,
     ) -> list[FeedItem]:
         """Newest first; with `before`, only posts older than that cursor;
-        with `tags`, only posts that have every one of them."""
+        with `tags`, only posts that have every one of them. Text, mode and kind
+        filters also apply before the limit."""
         ...
 
     def popular_tags(self, *, prefix: str = "", limit: int) -> list[TagCount]:

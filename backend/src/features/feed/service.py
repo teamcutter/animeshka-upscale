@@ -16,7 +16,7 @@ from src.features.feed.domain import (
     normalize_tag,
 )
 from src.features.feed.ports import CommentRepository, LikeRepository, PostRepository
-from src.features.upscale.domain import FileRole, Job, JobStatus
+from src.features.upscale.domain import FileRole, Job, JobStatus, MediaKind, Mode
 from src.features.upscale.service import UpscaleService
 from src.shared.errors import BadRequestError, ForbiddenError, JobNotReadyError, NotFoundError
 
@@ -118,13 +118,22 @@ class FeedService:
         limit: int,
         cursor: str | None = None,
         tags: list[str] | None = None,
+        query: str = "",
+        mode: Mode | None = None,
+        kind: MediaKind | None = None,
     ) -> FeedPage:
         """Newest first; with `tags` ('anime' or '#anime'), only posts having all of them."""
         before = _parse_cursor(cursor)
         wanted = _parse_tags(tags)
         # One extra row tells whether there is a next page without a COUNT query.
         items = self._posts.list_items(
-            viewer_id=viewer_id, limit=limit + 1, before=before, tags=wanted
+            viewer_id=viewer_id,
+            limit=limit + 1,
+            before=before,
+            tags=wanted,
+            query=query.strip(),
+            mode=mode,
+            kind=kind,
         )
         if len(items) <= limit:
             return FeedPage(items=items, next_cursor=None)

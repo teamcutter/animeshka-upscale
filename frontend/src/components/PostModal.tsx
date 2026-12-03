@@ -16,12 +16,8 @@ import MediaComparison from './MediaComparison';
 
 const MAX_COMMENT = 1000;
 
-interface FeedPost extends FeedItem {
-  caption?: string | null;
-}
-
 interface Props {
-  item: FeedPost;
+  item: FeedItem;
   onChange: (item: FeedItem) => void;
   onClose: () => void;
 }
@@ -113,7 +109,7 @@ export default function PostModal({ item, onChange, onClose }: Props) {
     }
   };
 
-  const caption = (item.caption ?? '').trim();
+  const description = (item.description ?? '').trim();
 
   return (
     <div
@@ -157,10 +153,10 @@ export default function PostModal({ item, onChange, onClose }: Props) {
             </div>
           </header>
 
-          {caption && (
+          {description && (
             <div className="px-5 py-3.5 border-b border-zinc-800 bg-zinc-900/50">
               <p className="font-mono text-xs text-zinc-200 whitespace-pre-wrap break-words leading-relaxed">
-                {caption}
+                {description}
               </p>
             </div>
           )}

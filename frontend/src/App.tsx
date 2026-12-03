@@ -3,8 +3,7 @@ import MainTab from './components/MainTab';
 import ProfileTab from './components/ProfileTab';
 import HistoryTab from './components/HistoryTab';
 import FeedTab from './components/FeedTab';
-// import AuthScreen from './components/AuthScreen';
-// import FallingLeaves from './components/FallingLeaves';
+import AuthScreen from './components/AuthScreen';
 import WelcomeTab from './components/WelcomeTab';
 import ModelsTab from './components/ModelsTab';
 import { useAuth } from './context/useAuth';
@@ -22,7 +21,7 @@ export default function App() {
     setTab(tab);
     window.history.replaceState(null, '', `#${tab}`);
   }
-  const { isLoading } = useAuth();
+  const { user, isLoading } = useAuth();
   const { health } = useHealth();
 
   if (isLoading) {
@@ -32,22 +31,9 @@ export default function App() {
       </div>
     );
   }
-  /*
   if (!user) {
-    return (
-      <div className="relative min-h-screen bg-stone-900">
-        <div
-          className="absolute inset-0 z-0 opacity-40 bg-cover bg-center"
-          style={{ backgroundImage: "url('/bg.jpg')" }}
-        ></div>
-        <FallingLeaves />
-        <div className="relative z-10">
-          <AuthScreen />
-        </div>
-      </div>
-    );
+    return <AuthScreen />;
   }
-  */
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans selection:bg-teal-400 selection:text-black">
       <header className="border-b border-zinc-800 bg-zinc-950 sticky top-0 z-50">
@@ -79,6 +65,7 @@ export default function App() {
 
           <div className="flex-1 flex justify-end">
             <button
+              aria-label="Профиль"
               onClick={() => setActiveTab('profile')}
               className={`p-2 transition-all border ${
                 activeTab === 'profile'

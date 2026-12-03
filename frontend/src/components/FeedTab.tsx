@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Hash, Loader2, MessageSquare, Search, X } from 'lucide-react';
 
-import { errorMessage, getFeed, isAbort, type FeedItem } from '../api';
+import { errorMessage, getFeed, isAbort, type FeedFilters, type FeedItem, type MediaKind, type Mode } from '../api';
 import { formatDate } from '../hooks';
 import LikeButton from './LikeButton';
 import PostModal from './PostModal';
 
-const QUICK_TAGS = ['#4k', '#2k', '#vid', '#img'];
-
-interface FeedPost extends FeedItem {
-  caption?: string | null;
-}
+const QUICK_FILTERS = [
+  { label: '4K', mode: '4k' },
+  { label: '2K', mode: '2k' },
+  { label: 'Видео', kind: 'video' },
+  { label: 'Фото', kind: 'image' },
+] as const;
 
 function renderTextWithTags(text: string, onSelectTag: (tag: string) => void) {
   const parts = text.split(/(#[\p{L}\p{N}_]+)/gu);
@@ -35,58 +36,82 @@ function renderTextWithTags(text: string, onSelectTag: (tag: string) => void) {
 }
 
 export default function FeedTab() {
-  const [items, setItems] = useState<FeedPost[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [page, setPage] = useState<{
+    filters: FeedFilters | null;
+    items: FeedItem[];
+    cursor: string | null;
+    loading: boolean;
+    error: string;
+  }>({ filters: null, items: [], cursor: null, loading: true, error: '' });
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [mode, setMode] = useState<Mode>();
+  const [kind, setKind] = useState<MediaKind>();
   const controller = useRef<AbortController | null>(null);
 
-  const fetchPage = async (from: string | null) => {
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const filters = useMemo(() => {
+    const tokens = debouncedQuery.trim().split(/\s+/).filter(Boolean);
+    return {
+      q: tokens.filter((token) => !token.startsWith('#')).join(' '),
+      tags: [...new Set(tokens.filter((token) => token.startsWith('#')).map((tag) => tag.slice(1).toLowerCase()))],
+      mode,
+      kind,
+    };
+  }, [debouncedQuery, mode, kind]);
+
+  const fetchPage = useCallback((from: string | null) => {
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
-    try {
-      const page = await getFeed(from, 12, request.signal);
-      setError('');
-      setItems((prev) => {
-        const known = new Set(from ? prev.map((item) => item.id) : []);
-        return [...(from ? prev : []), ...page.items.filter((item) => !known.has(item.id))];
+    return getFeed({ ...filters, cursor: from }, request.signal).then((result) => {
+      if (request.signal.aborted) return;
+      setPage((prev) => {
+        const known = new Set(from ? prev.items.map((item) => item.id) : []);
+        return {
+          filters,
+          items: [...(from ? prev.items : []), ...result.items.filter((item) => !known.has(item.id))],
+          cursor: result.next_cursor,
+          loading: false,
+          error: '',
+        };
       });
-      setCursor(page.next_cursor);
-    } catch (err) {
-      if (!isAbort(err)) setError(errorMessage(err));
-    } finally {
-      if (!request.signal.aborted) setLoading(false);
-    }
-  };
+    }).catch((err: unknown) => {
+      if (!request.signal.aborted && !isAbort(err)) {
+        setPage((prev) => ({
+          filters, items: from ? prev.items : [], cursor: from ? prev.cursor : null,
+          loading: false, error: errorMessage(err),
+        }));
+      }
+    });
+  }, [filters]);
 
   const load = (from: string | null) => {
-    setLoading(true);
-    setError('');
+    setPage((prev) => ({ ...prev, loading: true, error: '' }));
     void fetchPage(from);
   };
 
   useEffect(() => {
-    const request = new AbortController();
-    controller.current = request;
-    getFeed(null, 12, request.signal)
-      .then((page) => {
-        setItems(page.items);
-        setCursor(page.next_cursor);
-      })
-      .catch((err: unknown) => {
-        if (!isAbort(err)) setError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!request.signal.aborted) setLoading(false);
-      });
+    void fetchPage(null);
     return () => controller.current?.abort();
-  }, []);
+  }, [fetchPage]);
+
+  // A new filter starts a fresh page immediately, before its request effect runs.
+  const current = page.filters === filters;
+  const items = current ? page.items : [];
+  const cursor = current ? page.cursor : null;
+  const loading = !current || page.loading;
+  const error = current ? page.error : '';
 
   const update = (changed: FeedItem) =>
-    setItems((prev) => prev.map((item) => (item.id === changed.id ? { ...item, ...changed } : item)));
+    setPage((prev) => ({
+      ...prev, items: prev.items.map((item) => (item.id === changed.id ? changed : item)),
+    }));
 
   const selectTag = (tag: string) => {
     const clean = tag.toLowerCase();
@@ -98,26 +123,7 @@ export default function FeedTab() {
     });
   };
 
-  const normalizedQuery = query.trim().toLowerCase();
-
-  const filteredItems = useMemo(() => {
-    if (!normalizedQuery) return items;
-    const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
-
-    return items.filter((item) => {
-      const caption = (item.caption ?? '').toLowerCase();
-      const author = item.author.name.toLowerCase();
-      const autoTags = [
-        `#${item.mode}`,
-        `#x${item.mode === '4k' ? 4 : 2}`,
-        `#${item.kind}`,
-        item.kind === 'video' ? '#vid' : '#img',
-      ].join(' ');
-      const haystack = `${author} ${caption} ${item.mode} ${item.kind} ${autoTags}`;
-      return tokens.every((token) => haystack.includes(token));
-    });
-  }, [items, normalizedQuery]);
-
+  const hasFilters = Boolean(debouncedQuery.trim() || mode || kind);
   const opened = items.find((item) => item.id === openId) ?? null;
 
   return (
@@ -142,6 +148,8 @@ export default function FeedTab() {
           <Search size={16} className="text-teal-400 shrink-0" />
           <input
             type="text"
+            aria-label="Поиск по ленте"
+            maxLength={200}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Поиск по тексту или #хештегам..."
@@ -162,28 +170,32 @@ export default function FeedTab() {
         <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 text-zinc-500 uppercase">
-              <Hash size={12} /> Теги:
+              <Hash size={12} /> Фильтры:
             </span>
-            {QUICK_TAGS.map((tag) => {
-              const active = query.toLowerCase().includes(tag.toLowerCase());
+            {QUICK_FILTERS.map((filter) => {
+              const active = 'mode' in filter ? mode === filter.mode : kind === filter.kind;
               return (
                 <button
-                  key={tag}
+                  key={filter.label}
                   type="button"
-                  onClick={() => selectTag(tag)}
+                  aria-pressed={active}
+                  onClick={() => {
+                    if ('mode' in filter) setMode(active ? undefined : filter.mode);
+                    else setKind(active ? undefined : filter.kind);
+                  }}
                   className={`px-2.5 py-1 border uppercase transition-colors ${
                     active
                       ? 'border-teal-400 bg-teal-400 text-black font-bold'
                       : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-white'
                   }`}
                 >
-                  {tag}
+                  {filter.label}
                 </button>
               );
             })}
           </div>
           <span className="text-zinc-500 uppercase">
-            Найдено: {filteredItems.length} / {items.length}
+            Загружено: {items.length}{cursor ? '+' : ''}
           </span>
         </div>
       </div>
@@ -192,18 +204,18 @@ export default function FeedTab() {
         <div className="border border-red-500/50 bg-red-500/10 text-red-400 font-mono text-sm p-4">{error}</div>
       )}
 
-      {!loading && !error && items.length === 0 && (
+      {!loading && !error && !hasFilters && items.length === 0 && (
         <div className="border border-dashed border-zinc-800 p-12 text-center font-mono text-sm text-zinc-500 uppercase">
           Лента пуста. Опубликуйте работу из «Мои работы» или сразу после обработки.
         </div>
       )}
 
-      {!loading && !error && items.length > 0 && filteredItems.length === 0 && (
+      {!loading && !error && hasFilters && items.length === 0 && (
         <div className="border border-dashed border-zinc-800 p-10 text-center font-mono text-sm text-zinc-500 uppercase space-y-3">
-          <p>По запросу «{query}» ничего не найдено.</p>
+          <p>По выбранным фильтрам ничего не найдено.</p>
           <button
             type="button"
-            onClick={() => setQuery('')}
+            onClick={() => { setQuery(''); setMode(undefined); setKind(undefined); }}
             className="text-teal-400 border border-teal-400/70 px-3 py-1 text-xs font-bold hover:bg-teal-400 hover:text-black transition-colors"
           >
             Сбросить фильтр
@@ -212,8 +224,8 @@ export default function FeedTab() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredItems.map((item) => {
-          const caption = (item.caption ?? '').trim();
+        {items.map((item) => {
+          const description = (item.description ?? '').trim();
 
           return (
             <article
@@ -243,9 +255,9 @@ export default function FeedTab() {
                   </span>
                 </div>
 
-                {caption && (
+                {description && (
                   <p className="text-zinc-300 font-mono text-xs leading-relaxed mb-4 line-clamp-3 break-words">
-                    {renderTextWithTags(caption, selectTag)}
+                    {renderTextWithTags(description, selectTag)}
                   </p>
                 )}
 
