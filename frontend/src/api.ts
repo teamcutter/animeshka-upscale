@@ -244,7 +244,7 @@ export async function waitForJob(
   }
 }
 
-// --- Public feed: publishing, likes, comments ---------------------------------------------
+// --- Public feed: publishing, likes, comments, search & tags ------------------------------
 
 export interface FeedItem {
   id: string;
@@ -257,6 +257,8 @@ export interface FeedItem {
   media_url: string;
   original_url: string;
   caption?: string | null;
+  description?: string | null;
+  tags?: string[];
   like_count: number;
   liked: boolean;
   comment_count: number;
@@ -266,6 +268,20 @@ export interface FeedItem {
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
+}
+
+export interface SearchQueryInfo {
+  terms: string[];
+  excluded: string[];
+}
+
+export interface SearchPage<T> extends Page<T> {
+  query: SearchQueryInfo;
+}
+
+export interface TagCount {
+  tag: string;
+  count: number;
 }
 
 export interface Comment {
@@ -280,9 +296,10 @@ export interface Comment {
 
 /** Share any finished job (image or video, new or old) in the public feed. */
 export async function publishJob(id: string, caption?: string): Promise<Job> {
+  const trimmed = caption?.trim();
   const { data } = await http.post<Job>(
     `/api/jobs/${id}/publish`,
-    caption?.trim() ? { caption: caption.trim() } : undefined,
+    trimmed ? { caption: trimmed, description: trimmed } : undefined,
   );
   return data;
 }
@@ -298,6 +315,47 @@ export async function getFeed(
 ): Promise<Page<FeedItem>> {
   const { data } = await http.get<Page<FeedItem>>('/api/feed', {
     params: { limit, ...(cursor ? { cursor } : {}) },
+    signal,
+  });
+  return data;
+}
+
+export interface SearchFeedParams {
+  q?: string;
+  kind?: MediaKind;
+  mode?: Mode;
+  author?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export async function searchFeed(
+  params: SearchFeedParams = {},
+  signal?: AbortSignal,
+): Promise<SearchPage<FeedItem>> {
+  const { data } = await http.get<SearchPage<FeedItem>>('/api/feed/search', {
+    params: {
+      limit: params.limit ?? 20,
+      ...(params.q?.trim() ? { q: params.q.trim() } : {}),
+      ...(params.kind ? { kind: params.kind } : {}),
+      ...(params.mode ? { mode: params.mode } : {}),
+      ...(params.author?.trim() ? { author: params.author.trim() } : {}),
+      ...(params.cursor ? { cursor: params.cursor } : {}),
+    },
+    signal,
+  });
+  return data;
+}
+
+export async function getTags(
+  params: { prefix?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<TagCount[]> {
+  const { data } = await http.get<TagCount[]>('/api/tags', {
+    params: {
+      limit: params.limit ?? 50,
+      ...(params.prefix?.trim() ? { prefix: params.prefix.trim() } : {}),
+    },
     signal,
   });
   return data;
