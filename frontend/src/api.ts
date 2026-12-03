@@ -296,10 +296,9 @@ export interface Comment {
 
 /** Share any finished job (image or video, new or old) in the public feed. */
 export async function publishJob(id: string, description?: string): Promise<Job> {
-  const trimmed = description?.trim();
   const { data } = await http.post<Job>(
     `/api/jobs/${id}/publish`,
-    trimmed ? { description: trimmed, caption: trimmed } : undefined,
+    description?.trim() ? { description: description.trim() } : undefined,
   );
   return data;
 }
