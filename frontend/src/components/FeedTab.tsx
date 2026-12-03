@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Hash, Loader2, MessageSquare, Search, X } from 'lucide-react';
 
 import {
   errorMessage,
   getFeed,
-  getTags,
   isAbort,
-  searchFeed,
+  type FeedFilters,
   type FeedItem,
+  type MediaKind,
+  type Mode,
 } from '../api';
 import { formatDate } from '../hooks';
 import LikeButton from './LikeButton';
@@ -15,14 +16,16 @@ import PostModal from './PostModal';
 
 const TAG_REGEX = /#[\p{L}\p{N}_]+/gu;
 
-function getPostText(item: FeedItem): string {
-  return (item.description ?? item.caption ?? '').trim();
-}
+const QUICK_FILTERS = [
+  { label: '4K', mode: '4k' },
+  { label: '2K', mode: '2k' },
+  { label: 'Видео', kind: 'video' },
+  { label: 'Фото', kind: 'image' },
+] as const;
 
 function normalizeTagLabel(tag: string): string {
-  const cleaned = tag.trim().toLowerCase();
-  if (!cleaned) return '';
-  return cleaned.startsWith('#') ? cleaned : `#${cleaned}`;
+  const cleaned = tag.trim().toLowerCase().replace(/^#+/, '');
+  return cleaned ? `#${cleaned}` : '';
 }
 
 function extractItemTags(item: FeedItem): Set<string> {
@@ -33,7 +36,7 @@ function extractItemTags(item: FeedItem): Set<string> {
       if (norm) tags.add(norm);
     }
   }
-  const text = getPostText(item);
+  const text = (item.description ?? item.caption ?? '').trim();
   const matches = text.match(TAG_REGEX) ?? [];
   for (const raw of matches) {
     const norm = normalizeTagLabel(raw);
@@ -73,86 +76,100 @@ function renderTextWithTags(
 }
 
 export default function FeedTab() {
-  const [items, setItems] = useState<FeedItem[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [page, setPage] = useState<{
+    filters: FeedFilters | null;
+    items: FeedItem[];
+    cursor: string | null;
+    loading: boolean;
+    error: string;
+  }>({ filters: null, items: [], cursor: null, loading: true, error: '' });
   const [openId, setOpenId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [mode, setMode] = useState<Mode>();
+  const [kind, setKind] = useState<MediaKind>();
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [serverTags, setServerTags] = useState<string[]>([]);
   const controller = useRef<AbortController | null>(null);
 
-  const trimmedQuery = query.trim();
-
-  const fetchList = async (from: string | null, append: boolean) => {
-    controller.current?.abort();
-    const request = new AbortController();
-    controller.current = request;
-    try {
-      const page = trimmedQuery
-        ? await searchFeed({ q: trimmedQuery, limit: 20, cursor: from }, request.signal)
-        : await getFeed(from, 12, request.signal);
-
-      if (request.signal.aborted) return;
-      setError('');
-      setItems((prev) => {
-        if (!append) return page.items;
-        const known = new Set(prev.map((item) => item.id));
-        return [...prev, ...page.items.filter((item) => !known.has(item.id))];
-      });
-      setCursor(page.next_cursor);
-    } catch (err) {
-      if (!isAbort(err)) setError(errorMessage(err));
-    } finally {
-      if (!request.signal.aborted) setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    const tagsController = new AbortController();
-    getTags({ limit: 100 }, tagsController.signal)
-      .then((list) => {
-        if (tagsController.signal.aborted) return;
-        const normalized = list
-          .map((entry) => normalizeTagLabel(entry.tag))
-          .filter(Boolean);
-        setServerTags(Array.from(new Set(normalized)));
-      })
-      .catch(() => {
-        // Если эндпоинт тегов недоступен, соберём теги из постов.
-      });
-    return () => tagsController.abort();
-  }, [items.length]);
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
-  useEffect(() => {
-    setLoading(true);
-    setError('');
-    const timer = window.setTimeout(() => {
-      void fetchList(null, false);
-    }, trimmedQuery ? 200 : 0);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.current?.abort();
+  const filters = useMemo<FeedFilters>(() => {
+    const tokens = debouncedQuery.trim().split(/\s+/).filter(Boolean);
+    return {
+      q: tokens.filter((token) => !token.startsWith('#')).join(' '),
+      tags: [
+        ...new Set(
+          tokens
+            .filter((token) => token.startsWith('#'))
+            .map((tag) => tag.slice(1).toLowerCase()),
+        ),
+      ],
+      mode,
+      kind,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trimmedQuery]);
+  }, [debouncedQuery, mode, kind]);
 
-  const reload = () => {
-    setLoading(true);
-    setError('');
-    void fetchList(null, false);
+  const fetchPage = useCallback(
+    (from: string | null) => {
+      controller.current?.abort();
+      const request = new AbortController();
+      controller.current = request;
+      return getFeed({ ...filters, cursor: from }, request.signal)
+        .then((result) => {
+          if (request.signal.aborted) return;
+          setPage((prev) => {
+            const known = new Set(from ? prev.items.map((item) => item.id) : []);
+            return {
+              filters,
+              items: [
+                ...(from ? prev.items : []),
+                ...result.items.filter((item) => !known.has(item.id)),
+              ],
+              cursor: result.next_cursor,
+              loading: false,
+              error: '',
+            };
+          });
+        })
+        .catch((err: unknown) => {
+          if (!request.signal.aborted && !isAbort(err)) {
+            setPage((prev) => ({
+              filters,
+              items: from ? prev.items : [],
+              cursor: from ? prev.cursor : null,
+              loading: false,
+              error: errorMessage(err),
+            }));
+          }
+        });
+    },
+    [filters],
+  );
+
+  const load = (from: string | null) => {
+    setPage((prev) => ({ ...prev, loading: true, error: '' }));
+    void fetchPage(from);
   };
 
-  const loadMore = () => {
-    if (!cursor || loading) return;
-    setLoading(true);
-    void fetchList(cursor, true);
-  };
+  useEffect(() => {
+    void fetchPage(null);
+    return () => controller.current?.abort();
+  }, [fetchPage]);
+
+  const current = page.filters === filters;
+  const items = current ? page.items : [];
+  const cursor = current ? page.cursor : null;
+  const loading = !current || page.loading;
+  const error = current ? page.error : '';
 
   const update = (changed: FeedItem) =>
-    setItems((prev) => prev.map((item) => (item.id === changed.id ? { ...item, ...changed } : item)));
+    setPage((prev) => ({
+      ...prev,
+      items: prev.items.map((item) => (item.id === changed.id ? changed : item)),
+    }));
 
   const toggleTag = (tag: string) => {
     const clean = normalizeTagLabel(tag);
@@ -163,14 +180,17 @@ export default function FeedTab() {
   };
 
   const availableTags = useMemo(() => {
-    const all = new Set<string>(serverTags);
+    const all = new Set<string>();
     for (const item of items) {
       for (const tag of extractItemTags(item)) {
         all.add(tag);
       }
     }
+    for (const tag of selectedTags) {
+      all.add(tag);
+    }
     return Array.from(all);
-  }, [items, serverTags]);
+  }, [items, selectedTags]);
 
   const filteredItems = useMemo(() => {
     if (selectedTags.length === 0) return items;
@@ -182,10 +202,14 @@ export default function FeedTab() {
 
   const clearFilters = () => {
     setQuery('');
+    setMode(undefined);
+    setKind(undefined);
     setSelectedTags([]);
   };
 
-  const hasFilter = trimmedQuery.length > 0 || selectedTags.length > 0;
+  const hasFilters = Boolean(
+    debouncedQuery.trim() || mode || kind || selectedTags.length > 0,
+  );
   const opened = items.find((item) => item.id === openId) ?? null;
 
   return (
@@ -197,7 +221,7 @@ export default function FeedTab() {
         </div>
         <button
           type="button"
-          onClick={reload}
+          onClick={() => load(null)}
           disabled={loading}
           className="text-teal-400 border border-teal-400/70 px-3 py-1 font-mono text-xs font-bold uppercase hover:bg-teal-400 hover:text-black transition-colors disabled:opacity-50"
         >
@@ -210,12 +234,14 @@ export default function FeedTab() {
           <Search size={16} className="text-teal-400 shrink-0" />
           <input
             type="text"
+            aria-label="Поиск по ленте"
+            maxLength={200}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск по тексту или автору..."
+            placeholder="Поиск по тексту, #тегам или автору..."
             className="w-full bg-transparent text-white font-mono text-sm placeholder-zinc-600 focus:outline-none"
           />
-          {hasFilter && (
+          {hasFilters && (
             <button
               type="button"
               onClick={clearFilters}
@@ -229,31 +255,55 @@ export default function FeedTab() {
 
         <div className="space-y-2 font-mono text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-zinc-500 uppercase mr-1">
-              <Hash size={12} /> Хештеги:
+            <span className="inline-flex items-center gap-1 text-zinc-500 uppercase">
+              <Hash size={12} /> Фильтры:
             </span>
-            {availableTags.map((tag) => {
-              const active = selectedTags.includes(tag);
+            {QUICK_FILTERS.map((filter) => {
+              const active = 'mode' in filter ? mode === filter.mode : kind === filter.kind;
               return (
                 <button
-                  key={tag}
+                  key={filter.label}
                   type="button"
-                  onClick={() => toggleTag(tag)}
                   aria-pressed={active}
+                  onClick={() => {
+                    if ('mode' in filter) setMode(active ? undefined : filter.mode);
+                    else setKind(active ? undefined : filter.kind);
+                  }}
                   className={`px-2.5 py-1 border uppercase transition-colors ${
                     active
                       ? 'border-teal-400 bg-teal-400 text-black font-bold'
                       : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-white'
                   }`}
                 >
-                  {tag}
+                  {filter.label}
                 </button>
               );
             })}
-            {availableTags.length === 0 && (
-              <span className="text-zinc-600">Пока нет опубликованных хештегов</span>
-            )}
           </div>
+
+          {availableTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-zinc-500 uppercase">Хэштеги:</span>
+              {availableTags.map((tag) => {
+                const active = selectedTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleTag(tag)}
+                    className={`px-2.5 py-1 border uppercase transition-colors ${
+                      active
+                        ? 'border-teal-400 bg-teal-400 text-black font-bold'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-white'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-500 pt-1">
             <span>
@@ -261,10 +311,11 @@ export default function FeedTab() {
                 ? `Выбрано тегов: ${selectedTags.length} — показаны публикации, где есть все выбранные теги`
                 : selectedTags.length === 1
                   ? `Выбран тег: ${selectedTags[0]} — нажмите ещё тег, чтобы оставить посты с обоими`
-                  : 'Выберите один или несколько хештегов для фильтрации'}
+                  : 'Выберите хэштеги для фильтрации по всем выбранным тегам'}
             </span>
             <span className="uppercase">
               Найдено: {filteredItems.length} / {items.length}
+              {cursor ? '+' : ''}
             </span>
           </div>
         </div>
@@ -274,19 +325,15 @@ export default function FeedTab() {
         <div className="border border-red-500/50 bg-red-500/10 text-red-400 font-mono text-sm p-4">{error}</div>
       )}
 
-      {!loading && !error && items.length === 0 && !trimmedQuery && (
+      {!loading && !error && !hasFilters && items.length === 0 && (
         <div className="border border-dashed border-zinc-800 p-12 text-center font-mono text-sm text-zinc-500 uppercase">
           Лента пуста. Опубликуйте работу из «Мои работы» или сразу после обработки.
         </div>
       )}
 
-      {!loading && !error && filteredItems.length === 0 && (items.length > 0 || trimmedQuery) && (
+      {!loading && !error && hasFilters && filteredItems.length === 0 && (
         <div className="border border-dashed border-zinc-800 p-10 text-center font-mono text-sm text-zinc-500 uppercase space-y-3">
-          <p>
-            По запросу
-            {selectedTags.length > 0 ? ` [${selectedTags.join(' + ')}]` : ''}
-            {trimmedQuery ? ` «${trimmedQuery}»` : ''} ничего не найдено.
-          </p>
+          <p>По выбранным фильтрам ничего не найдено.</p>
           <button
             type="button"
             onClick={clearFilters}
@@ -299,7 +346,7 @@ export default function FeedTab() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredItems.map((item) => {
-          const text = getPostText(item);
+          const description = (item.description ?? item.caption ?? '').trim();
 
           return (
             <article
@@ -329,9 +376,9 @@ export default function FeedTab() {
                   </span>
                 </div>
 
-                {text && (
+                {description && (
                   <p className="text-zinc-300 font-mono text-xs leading-relaxed mb-4 line-clamp-3 break-words">
-                    {renderTextWithTags(text, selectedTags, toggleTag)}
+                    {renderTextWithTags(description, selectedTags, toggleTag)}
                   </p>
                 )}
 
@@ -360,7 +407,7 @@ export default function FeedTab() {
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={loadMore}
+            onClick={() => load(cursor)}
             className="border border-zinc-800 px-6 py-3 font-mono text-xs font-bold uppercase text-zinc-300 hover:border-teal-400 hover:text-teal-400 transition-colors"
           >
             Показать ещё

@@ -257,8 +257,8 @@ export interface FeedItem {
   media_url: string;
   original_url: string;
   caption?: string | null;
-  description?: string | null;
-  tags?: string[];
+  description: string | null;
+  tags: string[];
   like_count: number;
   liked: boolean;
   comment_count: number;
@@ -295,11 +295,11 @@ export interface Comment {
 }
 
 /** Share any finished job (image or video, new or old) in the public feed. */
-export async function publishJob(id: string, caption?: string): Promise<Job> {
-  const trimmed = caption?.trim();
+export async function publishJob(id: string, description?: string): Promise<Job> {
+  const trimmed = description?.trim();
   const { data } = await http.post<Job>(
     `/api/jobs/${id}/publish`,
-    trimmed ? { caption: trimmed, description: trimmed } : undefined,
+    trimmed ? { description: trimmed, caption: trimmed } : undefined,
   );
   return data;
 }
@@ -310,11 +310,28 @@ export async function unpublishJob(id: string): Promise<Job> {
   return data;
 }
 
+export interface FeedFilters {
+  q?: string;
+  tags?: string[];
+  mode?: Mode;
+  kind?: MediaKind;
+}
+
 export async function getFeed(
-  cursor?: string | null, limit = 12, signal?: AbortSignal,
+  { cursor, limit = 12, q, tags, mode, kind }: FeedFilters & {
+    cursor?: string | null;
+    limit?: number;
+  } = {},
+  signal?: AbortSignal,
 ): Promise<Page<FeedItem>> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) params.set('cursor', cursor);
+  if (q) params.set('q', q);
+  for (const tag of tags ?? []) params.append('tag', tag);
+  if (mode) params.set('mode', mode);
+  if (kind) params.set('kind', kind);
   const { data } = await http.get<Page<FeedItem>>('/api/feed', {
-    params: { limit, ...(cursor ? { cursor } : {}) },
+    params,
     signal,
   });
   return data;

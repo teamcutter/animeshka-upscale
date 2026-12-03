@@ -2,18 +2,18 @@ import { useEffect, useState } from 'react';
 import { Loader2, Send, X } from 'lucide-react';
 
 const SUGGESTED_TAGS = ['#anime', '#4k', '#2k', '#upscale', '#art'];
-const MAX_CAPTION = 500;
+const MAX_DESCRIPTION = 2000;
 
 interface Props {
   title: string;
   submitting?: boolean;
   error?: string;
-  onConfirm: (caption: string) => void | Promise<void>;
+  onConfirm: (description: string) => void | Promise<void>;
   onClose: () => void;
 }
 
 export default function PublishModal({ title, submitting = false, error = '', onConfirm, onClose }: Props) {
-  const [caption, setCaption] = useState('');
+  const [description, setDescription] = useState('');
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -24,17 +24,17 @@ export default function PublishModal({ title, submitting = false, error = '', on
   }, [onClose, submitting]);
 
   const appendTag = (tag: string) => {
-    setCaption((prev) => {
+    setDescription((prev) => {
       if (prev.toLowerCase().includes(tag.toLowerCase())) return prev;
       const spacer = prev.trim().length > 0 ? ' ' : '';
-      return `${prev.trimEnd()}${spacer}${tag}`.slice(0, MAX_CAPTION);
+      return `${prev.trimEnd()}${spacer}${tag}`.slice(0, MAX_DESCRIPTION);
     });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    void onConfirm(caption.trim());
+    void onConfirm(description.trim());
   };
 
   return (
@@ -67,14 +67,16 @@ export default function PublishModal({ title, submitting = false, error = '', on
         </div>
 
         <div className="space-y-2">
-          <label className="block font-mono text-xs uppercase text-zinc-400">
+          <label htmlFor="publish-description" className="block font-mono text-xs uppercase text-zinc-400">
             Описание и #хештеги
           </label>
           <textarea
+            id="publish-description"
+            maxLength={MAX_DESCRIPTION}
             autoFocus
             rows={4}
-            value={caption}
-            onChange={(e) => setCaption(e.target.value.slice(0, MAX_CAPTION))}
+            value={description}
+            onChange={(e) => setDescription(e.target.value.slice(0, MAX_DESCRIPTION))}
             placeholder="Напиши описание и добавь #хештеги..."
             className="w-full resize-none bg-zinc-900 border border-zinc-800 p-3 font-mono text-sm text-white placeholder-zinc-600 focus:border-teal-400 focus:outline-none"
           />
@@ -92,7 +94,7 @@ export default function PublishModal({ title, submitting = false, error = '', on
               ))}
             </div>
             <span className="font-mono text-[11px] text-zinc-600">
-              {caption.length}/{MAX_CAPTION}
+              {description.length}/{MAX_DESCRIPTION}
             </span>
           </div>
         </div>

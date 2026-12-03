@@ -403,6 +403,12 @@ curl -b jar -X DELETE http://localhost:8000/api/jobs/<id>/publish
 curl -b jar "http://localhost:8000/api/feed?limit=20"
 curl -b jar "http://localhost:8000/api/feed?limit=20&cursor=<next_cursor>"
 
+# search all published works before pagination; repeat tag= to require multiple hashtags
+curl -b jar "http://localhost:8000/api/feed?q=sunset&tag=anime&tag=art&mode=4k&kind=image"
+
+# extended word-prefix search; either word can match, both rank first, and -word excludes it
+curl -b jar "http://localhost:8000/api/feed/search?q=anime%20sunset%20-blurry&kind=image"
+
 # like / unlike a post, comment on it, read the thread (oldest first), delete a comment
 curl -b jar -X PUT http://localhost:8000/api/feed/<post_id>/like
 curl -b jar -X DELETE http://localhost:8000/api/feed/<post_id>/like
@@ -428,8 +434,9 @@ curl -b jar -c jar -X POST http://localhost:8000/api/auth/logout
 | `/api/jobs/{id}/result` | GET | Download upscaled file (when `done`) |
 | `/api/jobs/{id}/publish` | POST | Share any finished job of mine (image or video, also an old one from history); returns the job with `published: true` (409 if not `done`, idempotent) |
 | `/api/jobs/{id}/publish` | DELETE | Take my job out of the feed with its likes and comments; the job and files stay |
-| `/api/feed` | GET | Published works of all users, newest first: `{items, next_cursor}` (`limit` 1–50, `cursor`) |
-| `/api/feed/{post_id}` | GET | One feed item: author name, `mine`, `kind`, mode, input/output size, `media_url`, `original_url`, `like_count`, `liked`, `comment_count` |
+| `/api/feed` | GET | Published works of all users, newest first: `{items, next_cursor}` (`limit` 1–50, `cursor`). Optional filters: repeated `tag` (all required), `q` (words in descriptions/author names, max 200 chars), `mode` (`2k`/`4k`), `kind` (`image`/`video`). Keep filters when passing the next cursor. |
+| `/api/feed/search` | GET | Extended description and hashtag search: `q` matches any word prefix, ranks posts with more matches first, and supports `-word` exclusions. Optional `author` (exact name, case-insensitive), `mode`, `kind`, `limit`, and `cursor`. Returns `{items, next_cursor, query}`; keep the same filters for later pages. |
+| `/api/feed/{post_id}` | GET | One feed item: author name, `mine`, `kind`, mode, input/output size, `media_url`, `original_url`, `description`, `tags`, `like_count`, `liked`, `comment_count` |
 | `/api/feed/{post_id}/media` | GET | Upscaled image (PNG) or video (MP4) of a published post (shown inline, not as a download) |
 | `/api/feed/{post_id}/original` | GET | Original upload of a published post (for a before/after view) |
 | `/api/feed/{post_id}/like` | PUT / DELETE | Like / unlike the post (idempotent, anyone logged in, the author too); returns the feed item with new counts |

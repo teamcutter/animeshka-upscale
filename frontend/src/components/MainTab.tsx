@@ -156,12 +156,12 @@ export default function MainTab({ health }: { health: Health | null }) {
     setPublishModalOpen(true);
   };
 
-  const handlePublishConfirm = async (caption: string) => {
+  const handlePublishConfirm = async (description: string) => {
     if (!job) return;
     setPublishing(true);
     setPublishError('');
     try {
-      setJob(await publishJob(job.id, caption));
+      setJob(await publishJob(job.id, description));
       setPublishModalOpen(false);
     } catch (err) {
       setPublishError(errorMessage(err));

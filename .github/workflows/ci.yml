@@ -79,6 +79,9 @@ jobs:
       - name: Oxlint
         run: npm run lint
 
+      - name: Frontend regression tests
+        run: npm test
+
       - name: Build
         run: npm run build
 

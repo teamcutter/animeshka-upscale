@@ -92,12 +92,12 @@ export default function HistoryTab() {
     setPublishTarget(job);
   };
 
-  const handlePublishConfirm = async (caption: string) => {
+  const handlePublishConfirm = async (description: string) => {
     if (!publishTarget) return;
     setBusyId(publishTarget.id);
     setPublishError('');
     try {
-      const updated = await publishJob(publishTarget.id, caption);
+      const updated = await publishJob(publishTarget.id, description);
       setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
       setPublishTarget(null);
     } catch (err) {
