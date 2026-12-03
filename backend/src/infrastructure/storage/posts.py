@@ -30,7 +30,7 @@ from src.features.feed.domain import (
     extract_tags,
     extract_words,
 )
-from src.features.upscale.domain import now_utc
+from src.features.upscale.domain import MediaKind, Mode, now_utc
 from src.infrastructure.db.models import (
     CommentRow,
     JobRow,
@@ -152,6 +152,9 @@ class SqlPostRepository:
         limit: int,
         before: Cursor | None = None,
         tags: list[str] | None = None,
+        query: str = "",
+        mode: Mode | None = None,
+        kind: MediaKind | None = None,
     ) -> list[FeedItem]:
         stmt = (
             _feed_query(viewer_id)
@@ -160,6 +163,17 @@ class SqlPostRepository:
         )
         if before is not None:
             stmt = stmt.where(_past(PostRow.published_at, PostRow.id, before, older=True))
+        if mode is not None:
+            stmt = stmt.where(JobRow.mode == mode.value)
+        if kind is not None:
+            stmt = stmt.where(JobRow.kind == kind.value)
+        for word in query.split():
+            stmt = stmt.where(
+                or_(
+                    PostRow.description.icontains(word, autoescape=True),
+                    UserRow.name.icontains(word, autoescape=True),
+                )
+            )
         # Every tag must be there: one EXISTS per tag, each an index lookup on (tag, post_id).
         for tag in tags or []:
             stmt = stmt.where(

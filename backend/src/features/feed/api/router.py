@@ -57,12 +57,18 @@ def get_feed(
     limit: Limit = 20,
     cursor: CursorParam = None,
     tag: Annotated[list[str] | None, Query(max_length=10)] = None,
+    q: Annotated[str, Query(max_length=200)] = "",
+    mode: Mode | None = None,
+    kind: MediaKind | None = None,
 ) -> FeedPageResponse:
     """Published works of all users, newest first.
 
     Search by hashtag: `?tag=аниме` (with or without '#'); several `tag` = posts with all of them.
+    `q` searches words in descriptions and author names; `mode` and `kind` filter jobs.
     """
-    page = service.page(user.id, limit=limit, cursor=cursor, tags=tag)
+    page = service.page(
+        user.id, limit=limit, cursor=cursor, tags=tag, query=q, mode=mode, kind=kind
+    )
     return FeedPageResponse.from_page(page, user.id)
 
 

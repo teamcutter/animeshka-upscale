@@ -11,6 +11,7 @@ from src.features.feed.domain import (
     SearchFilters,
     TagCount,
 )
+from src.features.upscale.domain import MediaKind, Mode
 
 
 class PostRepository(Protocol):
@@ -22,7 +23,7 @@ class PostRepository(Protocol):
     def delete_by_job(self, job_id: UUID) -> None: ...
 
     def set_description(self, post_id: UUID, description: str | None) -> bool:
-        """Replaces the description and re-indexes its tags. False if the post is gone."""
+        """Replaces the description and re-indexes its tags and words. False if the post is gone."""
         ...
 
     def get_item(self, post_id: UUID, viewer_id: UUID) -> FeedItem | None:
@@ -36,9 +37,13 @@ class PostRepository(Protocol):
         limit: int,
         before: Cursor | None = None,
         tags: list[str] | None = None,
+        query: str = "",
+        mode: Mode | None = None,
+        kind: MediaKind | None = None,
     ) -> list[FeedItem]:
         """Newest first; with `before`, only posts older than that cursor;
-        with `tags`, only posts that have every one of them."""
+        with `tags`, only posts that have every one of them. Text, mode and kind
+        filters also apply before the limit."""
         ...
 
     def search(

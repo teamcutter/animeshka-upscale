@@ -31,6 +31,13 @@ def create_db_engine(url: str) -> Engine:
 
     @event.listens_for(engine, "connect")
     def _enable_foreign_keys(dbapi_connection: Any, _: Any) -> None:
+        # SQLite's built-in lower() only handles ASCII; feed search also needs Cyrillic.
+        dbapi_connection.create_function(
+            "lower",
+            1,
+            lambda value: value.lower() if value is not None else None,
+            deterministic=True,
+        )
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
